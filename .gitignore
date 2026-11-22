@@ -25,3 +25,5 @@ docs/prd-*.md
 docs/architecture-decisions.md
 docs/pending-work.md
 docs/quoteiq-profile-*.md
+# Claude Code personal overrides (the shared .claude/settings.json is committed)
+.claude/settings.local.json

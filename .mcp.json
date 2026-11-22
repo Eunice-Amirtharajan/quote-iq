@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "quoteiq": {
+      "command": "node",
+      "args": ["mcp-server/dist/index.js"],
+      "env": {
+        "QUOTEIQ_API_URL": "${QUOTEIQ_API_URL:-http://localhost:4000/graphql}",
+        "QUOTEIQ_TOKEN": "${QUOTEIQ_TOKEN:-}"
+      }
+    }
+  }
+}
