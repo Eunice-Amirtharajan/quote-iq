@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isSpanContextValid, trace } from '@opentelemetry/api';
 import { createLogger, format, transports, Logger } from 'winston';
 import { getCorrelationId } from '../correlation/correlation.store';
 
@@ -11,25 +12,42 @@ const addCorrelationId = format((info) => {
   return info;
 });
 
+// Adds the OpenTelemetry trace and span IDs, so a log line links to its trace in the tracing
+// backend. Only present when tracing is on (OTEL_ENABLED) and the line is logged inside a span.
+const addTraceContext = format((info) => {
+  const spanContext = trace.getActiveSpan()?.spanContext();
+  if (spanContext && isSpanContextValid(spanContext)) {
+    info['trace_id'] = spanContext.traceId;
+    info['span_id'] = spanContext.spanId;
+  }
+  return info;
+});
+
 const devFormat = format.combine(
   format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
   format.errors({ stack: true }),
   addCorrelationId(),
-  format.printf(({ timestamp, level, message, context, cid, stack }) => {
-    const ctx = context && typeof context === 'string' ? `[${context}]` : '';
-    const cidStr = typeof cid === 'string' ? cid : '';
-    const cidPart = cidStr ? ` cid:${cidStr}` : '';
-    const trace = stack && typeof stack === 'string' ? `\n${stack}` : '';
-    return `${String(timestamp)} ${level.toUpperCase()} ${ctx}${cidPart} ${String(message)}${trace}`;
-  }),
+  addTraceContext(),
+  format.printf(
+    ({ timestamp, level, message, context, cid, trace_id, stack }) => {
+      const ctx = context && typeof context === 'string' ? `[${context}]` : '';
+      const cidStr = typeof cid === 'string' ? cid : '';
+      const cidPart = cidStr ? ` cid:${cidStr}` : '';
+      const tracePart =
+        typeof trace_id === 'string' ? ` trace:${trace_id}` : '';
+      const stackPart = stack && typeof stack === 'string' ? `\n${stack}` : '';
+      return `${String(timestamp)} ${level.toUpperCase()} ${ctx}${cidPart}${tracePart} ${String(message)}${stackPart}`;
+    },
+  ),
 );
 
 // Production: one JSON object per line — machine-parseable by Datadog/CloudWatch/Loki.
-// Fields: timestamp, level, context, cid, message, stack (on errors).
+// Fields: timestamp, level, context, cid, trace_id, span_id, message, stack (on errors).
 const prodFormat = format.combine(
   format.timestamp(),
   format.errors({ stack: true }),
   addCorrelationId(),
+  addTraceContext(),
   format.json(),
 );
 

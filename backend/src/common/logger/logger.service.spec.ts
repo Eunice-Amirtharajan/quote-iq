@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { Writable } from 'stream';
+import { trace } from '@opentelemetry/api';
 import { Logger, transports } from 'winston';
 import { AppLogger } from './logger.service';
 import { correlationStore } from '../correlation/correlation.store';
@@ -76,6 +77,65 @@ describe('AppLogger', () => {
 
       expect(lines).toHaveLength(2);
       for (const line of lines) expect(line).not.toContain('cid');
+    });
+  });
+
+  describe('trace ID', () => {
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+    const spanId = '00f067aa0ba902b7';
+
+    const capture = () => {
+      const lines: string[] = [];
+      const stream = new Writable({
+        write(chunk: Buffer, _enc, done) {
+          lines.push(chunk.toString());
+          done();
+        },
+      });
+      (logger as unknown as { logger: Logger }).logger.add(
+        new transports.Stream({ stream }),
+      );
+      return lines;
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('adds the active span’s trace ID to the log line', () => {
+      jest
+        .spyOn(trace, 'getActiveSpan')
+        .mockReturnValue(
+          trace.wrapSpanContext({ traceId, spanId, traceFlags: 1 }),
+        );
+      const lines = capture();
+
+      logger.info('inside a span', 'Test');
+
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(`trace:${traceId}`);
+    });
+
+    it('omits the trace ID when there is no active span (tracing off)', () => {
+      jest.spyOn(trace, 'getActiveSpan').mockReturnValue(undefined);
+      const lines = capture();
+
+      logger.info('no tracing', 'Test');
+
+      expect(lines[0]).not.toContain('trace:');
+    });
+
+    it('omits the trace ID for an invalid (all-zero) span context', () => {
+      jest.spyOn(trace, 'getActiveSpan').mockReturnValue(
+        trace.wrapSpanContext({
+          traceId: '0'.repeat(32),
+          spanId: '0'.repeat(16),
+          traceFlags: 0,
+        }),
+      );
+      const lines = capture();
+
+      logger.info('non-recording span', 'Test');
+
+      expect(lines[0]).not.toContain('trace:');
     });
   });
 });
